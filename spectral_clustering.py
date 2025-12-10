@@ -34,25 +34,27 @@ def custom_kernel(image, gamma_s, gamma_c):
         W: Similarity (affinity) matrix of shape (n_points, n_points)
     """
     h, w, c = image.shape
-    n_points = h * w
+    n_points = h * w  # 100x100 image = 10000 pixels
 
-    # Spatial information S(x): pixel coordinates
+    # Spatial information S(x): pixel coordinates (row, col)
     S = np.zeros((n_points, 2))
     # Color information C(x): RGB values
     C = np.zeros((n_points, c))
 
+    # Flatten image to 1D - each pixel becomes a node in our graph
     for idx in range(n_points):
         S[idx] = [idx // w, idx % w]
         C[idx] = image[idx // w, idx % w]
 
-    # Compute RBF kernels
+    # Compute RBF kernels separately for spatial and color
+    # The kernel value represents edge weight in the similarity graph
     rbf_s = squareform(np.exp(-gamma_s * pdist(S, 'sqeuclidean')))
     rbf_c = squareform(np.exp(-gamma_c * pdist(C, 'sqeuclidean')))
 
-    # Combined kernel
+    # Combined similarity: pixels must be close in BOTH space and color
     W = rbf_s * rbf_c
 
-    # Set diagonal to 1
+    # Diagonal = 1 (self-similarity)
     np.fill_diagonal(W, 1.0)
 
     return W
@@ -62,6 +64,10 @@ def eigen_decomposition(L, n_clusters):
     """
     Perform eigendecomposition on Laplacian matrix.
 
+    The key insight of spectral clustering: the eigenvectors of the Laplacian
+    encode the cluster structure. Points in the same cluster will have similar
+    eigenvector coordinates.
+
     Args:
         L: Laplacian matrix (unnormalized or normalized)
         n_clusters: Number of clusters (determines how many eigenvectors to use)
@@ -70,11 +76,12 @@ def eigen_decomposition(L, n_clusters):
         U: Matrix of eigenvectors corresponding to smallest non-zero eigenvalues
            Shape: (n_points, n_clusters)
     """
-    # np.linalg.eigh returns eigenvalues in ascending order
+    # np.linalg.eigh is for symmetric matrices - returns eigenvalues in ascending order
+    # This is more numerically stable than np.linalg.eig for symmetric matrices
     eigenvalues, eigenvectors = np.linalg.eigh(L)
 
-    # Skip the first eigenvector (corresponds to eigenvalue 0)
-    # Take the next k eigenvectors
+    # The first eigenvector (eigenvalue ~0) is trivial (all ones for connected graph)
+    # We skip it and take the next k eigenvectors - these contain the clustering info
     return eigenvectors[:, 1:1+n_clusters]
 
 
@@ -92,25 +99,27 @@ def initialization(data, init_method):
     n_points, n_clusters = data.shape
 
     if init_method == 'random':
-        # Randomly select k points as initial centroids
+        # Randomly pick k points from the data as initial centroids
+        # Fast but results can vary a lot depending on which points are chosen
         np.random.seed(42)
         indices = np.random.choice(n_points, size=n_clusters, replace=False)
         centroids = data[indices]
 
     elif init_method == 'kmeans++':
-        # K-means++ initialization
+        # K-means++ initialization - smarter than random
+        # Idea: spread out initial centroids to cover different regions
         np.random.seed(42)
-        centroids = [data[np.random.choice(n_points)]]
+        centroids = [data[np.random.choice(n_points)]]  # First one is random
 
         for _ in range(n_clusters - 1):
-            # Compute minimum squared distance to existing centroids
+            # For each point, find distance to its nearest existing centroid
             min_distances = np.full(n_points, np.inf)
 
             for c in centroids:
                 distances = np.linalg.norm(data - c, axis=1) ** 2
                 min_distances = np.minimum(min_distances, distances)
 
-            # Probability proportional to D(x)^2
+            # Points far from existing centroids have higher probability of being picked
             probabilities = min_distances / np.sum(min_distances)
             next_idx = np.random.choice(n_points, p=probabilities)
             centroids.append(data[next_idx])
@@ -118,7 +127,8 @@ def initialization(data, init_method):
         centroids = np.array(centroids)
 
     elif init_method == 'random_partition':
-        # Random partition: assign points to clusters, then compute centroids
+        # Random partition: divide data into k groups first, then compute centroids
+        # Guarantees each initial "cluster" has equal size
         np.random.seed(42)
         indices = np.random.permutation(n_points)
         partition_size = n_points // n_clusters
@@ -131,7 +141,7 @@ def initialization(data, init_method):
             else:
                 partition_indices = indices[start_idx:start_idx + partition_size]
 
-            # Compute centroid of this partition
+            # Centroid = mean of all points in this partition
             centroids.append(data[partition_indices].mean(axis=0))
 
         centroids = np.array(centroids)
@@ -145,7 +155,10 @@ def initialization(data, init_method):
 
 def kmeans(data, init_method, image_shape, max_iter=100, tolerance=10):
     """
-    K-means clustering in eigenspace.
+    Standard k-means clustering, applied to points in eigenspace.
+
+    After spectral embedding, we have points in R^k where k is the number of clusters.
+    Now we just run regular k-means on these transformed points.
 
     Args:
         data: Data points in eigenspace, shape (n_points, k)
@@ -163,7 +176,7 @@ def kmeans(data, init_method, image_shape, max_iter=100, tolerance=10):
     clusters = np.zeros(n_points, dtype=int)
     gif_frames = []
 
-    # Setup colormap
+    # Color palette for visualization
     colormap = plt.get_cmap("tab10", n_clusters)
     colormap = (colormap(np.arange(n_clusters))[:, :3] * 255).astype(np.uint8)
 
@@ -171,7 +184,7 @@ def kmeans(data, init_method, image_shape, max_iter=100, tolerance=10):
         print(f"Iteration: {iter + 1}")
         prev_clusters = clusters.copy()
 
-        # Assign each point to nearest centroid
+        # Step 1: Assignment - assign each point to nearest centroid (Euclidean distance)
         distances = np.zeros((n_points, n_clusters))
         for j in range(n_clusters):
             distances[:, j] = np.linalg.norm(data - centroids[j], axis=1)
@@ -193,14 +206,14 @@ def kmeans(data, init_method, image_shape, max_iter=100, tolerance=10):
             print("Converged!")
             break
 
-        # Update centroids
+        # Step 2: Update - recompute centroids as mean of assigned points
         new_centroids = []
         for j in range(n_clusters):
             cluster_points = data[clusters == j]
             if len(cluster_points) > 0:
                 new_centroids.append(cluster_points.mean(axis=0))
             else:
-                # If cluster is empty, keep old centroid
+                # Edge case: empty cluster - keep old centroid to avoid issues
                 new_centroids.append(centroids[j])
         centroids = np.array(new_centroids)
 
@@ -211,11 +224,12 @@ def eigenspace_visualization(data, init_method, clusters, output_dir, file_name_
     """
     Visualize clustering results in eigenspace.
 
-    Part 4: Examine whether data points within the same cluster have
-    similar coordinates in the eigenspace.
+    This is for Part 4 of the assignment: we want to see if points in the same
+    cluster are actually close together in the eigenspace. If spectral clustering
+    works well, points of the same color should form tight groups in these plots.
 
     Args:
-        data: Data in eigenspace
+        data: Data in eigenspace (each row is a point's eigenvector coordinates)
         init_method: Initialization method (for filename)
         clusters: Cluster assignments
         output_dir: Output directory
@@ -302,32 +316,38 @@ def spectral_clustering(W, n_clusters, init_method, spectral_method, image_shape
     """
     n_points = W.shape[0]
 
-    # Compute degree matrix
+    # Degree matrix D: diagonal matrix where D[i,i] = sum of edge weights from node i
+    # This represents how "connected" each node is to the rest of the graph
     D = np.diag(np.sum(W, axis=1))
 
-    # Compute Laplacian matrix
+    # Graph Laplacian L = D - W
+    # This matrix has nice properties: symmetric, positive semi-definite
+    # Its eigenvalues tell us about the graph structure (e.g., number of connected components)
     L = D - W
 
     if spectral_method == 'ratio':
-        # Ratio Cut: Use unnormalized Laplacian L
+        # Ratio Cut: minimize cut(A,B) * (1/|A| + 1/|B|)
+        # Uses the unnormalized Laplacian directly
         print("Using Ratio Cut (unnormalized Laplacian)...")
         U = eigen_decomposition(L, n_clusters)
         eigenspace_data = U
 
     elif spectral_method == 'normalized':
-        # Normalized Cut: Use normalized Laplacian L_sym = D^(-1/2) L D^(-1/2)
+        # Normalized Cut: minimize cut(A,B) * (1/vol(A) + 1/vol(B))
+        # where vol(A) = sum of degrees of nodes in A
+        # This tends to produce more balanced clusters than ratio cut
         print("Using Normalized Cut (normalized Laplacian)...")
 
-        # Compute D^(-1/2)
+        # Compute normalized Laplacian: L_sym = D^(-1/2) * L * D^(-1/2)
         D_inv_sqrt = np.diag(1.0 / np.sqrt(np.diag(D)))
         L_sym = D_inv_sqrt @ L @ D_inv_sqrt
 
         U = eigen_decomposition(L_sym, n_clusters)
 
-        # Normalize rows to unit length
+        # Important: normalize each row to unit length before k-means
+        # This step is crucial for normalized cut to work properly
         row_norms = np.linalg.norm(U, axis=1, keepdims=True)
-        # Avoid division by zero
-        row_norms = np.where(row_norms == 0, 1, row_norms)
+        row_norms = np.where(row_norms == 0, 1, row_norms)  # Avoid division by zero
         T = U / row_norms
         eigenspace_data = T
 

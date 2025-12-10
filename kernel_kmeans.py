@@ -32,25 +32,30 @@ def custom_kernel(image, gamma_s, gamma_c):
         K: Kernel matrix of shape (n_points, n_points)
     """
     h, w, c = image.shape
-    n_points = h * w
+    n_points = h * w  # For a 100x100 image, this gives us 10000 data points
 
-    # Spatial information S(x): pixel coordinates
+    # Spatial information S(x): pixel coordinates (row, col)
     S = np.zeros((n_points, 2))
     # Color information C(x): RGB values
     C = np.zeros((n_points, c))
 
+    # Flatten the 2D image into 1D array for easier computation
+    # Each pixel becomes a data point with its (row, col) position and RGB color
     for idx in range(n_points):
-        S[idx] = [idx // w, idx % w]
+        S[idx] = [idx // w, idx % w]  # Convert 1D index back to 2D coordinates
         C[idx] = image[idx // w, idx % w]
 
     # Compute RBF kernels using scipy.spatial.distance
+    # pdist with 'sqeuclidean' computes squared Euclidean distance (saves a sqrt)
+    # squareform converts the condensed distance matrix to a square matrix
     rbf_s = squareform(np.exp(-gamma_s * pdist(S, 'sqeuclidean')))
     rbf_c = squareform(np.exp(-gamma_c * pdist(C, 'sqeuclidean')))
 
-    # Combined kernel (element-wise multiplication)
+    # Combined kernel: multiply spatial and color RBF kernels element-wise
+    # High value means pixels are both spatially close AND have similar colors
     K = rbf_s * rbf_c
 
-    # Set diagonal to 1 (k(x,x) = 1)
+    # Set diagonal to 1 (a point is perfectly similar to itself)
     np.fill_diagonal(K, 1.0)
 
     return K
@@ -72,45 +77,48 @@ def initialization(K, n_clusters, init_method):
 
     if init_method == 'random':
         # Random assignment: each point gets a random cluster label
+        # Simple but can lead to very unbalanced initial clusters
         np.random.seed(42)
         clusters = np.random.randint(low=0, high=n_clusters, size=n_points)
 
     elif init_method == 'kmeans++':
         # K-means++ initialization adapted for kernel space
-        # Use kernel similarity to define distance: d = 1 - K (higher similarity = lower distance)
+        # The idea: pick centers that are far apart from each other
+        # In kernel space, we use similarity instead of distance: d = 1 - K
         np.random.seed(42)
-        centers = [np.random.randint(low=0, high=n_points)]
+        centers = [np.random.randint(low=0, high=n_points)]  # First center is random
 
         for _ in range(n_clusters - 1):
-            # D(x) = min distance to existing centers
-            # Since K represents similarity, distance = 1 - K
+            # D(x) = min distance to any existing center
+            # Since K represents similarity, we convert: distance = 1 - K
             min_distances = 1 - np.max(K[:, centers], axis=1)
-            min_distances = min_distances ** 2  # D(x)^2
+            min_distances = min_distances ** 2  # Square it for D(x)^2 weighting
 
-            # Probability proportional to D(x)^2
+            # Sample next center with probability proportional to D(x)^2
+            # This makes points far from existing centers more likely to be chosen
             probabilities = min_distances / min_distances.sum()
             next_center = np.random.choice(n_points, p=probabilities)
             centers.append(next_center)
 
-        # Assign each point to the nearest center (highest similarity)
+        # Assign each point to its nearest center (the one with highest similarity)
         clusters = np.full(n_points, -1)
         for i in range(n_points):
             clusters[i] = np.argmax([K[i, centers[j]] for j in range(n_clusters)])
 
     elif init_method == 'random_partition':
-        # Random partition: divide data into equal-sized random partitions
-        # This is different from 'random' which assigns completely randomly
-        # Here we ensure roughly equal cluster sizes initially
+        # Random partition: shuffle all points, then divide into k equal groups
+        # Different from 'random': this guarantees balanced cluster sizes
+        # Useful when we want to avoid empty clusters at initialization
         np.random.seed(42)
         indices = np.random.permutation(n_points)
         clusters = np.zeros(n_points, dtype=int)
 
-        # Divide indices into n_clusters roughly equal parts
+        # Split shuffled indices into k roughly equal parts
         partition_size = n_points // n_clusters
         for i in range(n_clusters):
             start_idx = i * partition_size
             if i == n_clusters - 1:
-                # Last partition takes remaining points
+                # Last partition takes all remaining points (handles non-divisible cases)
                 clusters[indices[start_idx:]] = i
             else:
                 clusters[indices[start_idx:start_idx + partition_size]] = i
@@ -148,7 +156,7 @@ def kernel_kmeans(K, n_clusters, init_method, image_shape, max_iter=100, toleran
     clusters = initialization(K, n_clusters, init_method)
     gif_frames = []
 
-    # Setup colormap for visualization
+    # Setup colormap for visualization (using matplotlib's tab10 palette)
     colormap = plt.get_cmap("tab10", n_clusters)
     colormap = (colormap(np.arange(n_clusters))[:, :3] * 255).astype(np.uint8)
 
@@ -156,15 +164,23 @@ def kernel_kmeans(K, n_clusters, init_method, image_shape, max_iter=100, toleran
         print(f"Iteration: {iter + 1}")
         prev_clusters = clusters.copy()
 
-        # Precompute term 3 for each cluster (only depends on cluster members)
-        # term_3[j] = (1/|C_j|^2) * sum_{x',x'' in C_j} k(x',x'')
+        # In kernel k-means, we can't compute centroids explicitly (they live in feature space)
+        # Instead, we use the kernel trick to compute distances:
+        # ||phi(x) - m_j||^2 = k(x,x) - (2/|C_j|)*sum[k(x,x')] + (1/|C_j|^2)*sum[k(x',x'')]
+        #
+        # term_1: k(x,x) = 1 for all points (same for everyone, so we can ignore it)
+        # term_2: measures similarity of point x to cluster j
+        # term_3: measures how tight/compact cluster j is
+
+        # Precompute term_3 for each cluster (doesn't depend on x, only on cluster members)
         term_3 = np.zeros(n_clusters)
         for j in range(n_clusters):
             cluster_members = np.where(clusters == j)[0]
             if len(cluster_members) > 0:
+                # Sum of all pairwise similarities within the cluster, normalized
                 term_3[j] = np.sum(K[np.ix_(cluster_members, cluster_members)]) / (len(cluster_members) ** 2)
 
-        # Update cluster assignments
+        # Update cluster assignments - assign each point to nearest cluster
         for i in range(n_points):
             distance_to_clusters = np.zeros(n_clusters)
 
@@ -172,10 +188,11 @@ def kernel_kmeans(K, n_clusters, init_method, image_shape, max_iter=100, toleran
                 cluster_members = np.where(clusters == j)[0]
 
                 if len(cluster_members) > 0:
-                    # term_2 = -(2/|C_j|) * sum_{x' in C_j} k(x, x')
+                    # term_2: how similar is point i to all points in cluster j
                     term_2 = -2 * np.sum(K[i, cluster_members]) / len(cluster_members)
                     distance_to_clusters[j] = term_2 + term_3[j]
                 else:
+                    # Empty cluster - set distance to infinity so no point gets assigned
                     distance_to_clusters[j] = np.inf
 
             clusters[i] = np.argmin(distance_to_clusters)
