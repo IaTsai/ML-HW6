@@ -5,6 +5,7 @@ This project implements **Kernel K-means** and **Spectral Clustering** (Normaliz
 ## Environment Setup
 
 ### Requirements
+
 - Python 3.8+
 - NumPy
 - SciPy (only `scipy.spatial.distance`)
@@ -19,6 +20,7 @@ pip install numpy scipy opencv-python matplotlib imageio
 ```
 
 Or using conda:
+
 ```bash
 conda install numpy scipy opencv matplotlib imageio
 ```
@@ -51,6 +53,7 @@ conda install numpy scipy opencv matplotlib imageio
 ## Methods
 
 ### Custom Kernel
+
 The kernel combines spatial and color similarity:
 
 $$k(x, x') = \exp(-\gamma_s \|S(x) - S(x')\|^2) \times \exp(-\gamma_c \|C(x) - C(x')\|^2)$$
@@ -58,11 +61,13 @@ $$k(x, x') = \exp(-\gamma_s \|S(x) - S(x')\|^2) \times \exp(-\gamma_c \|C(x) - C
 where $S(x)$ is pixel coordinate and $C(x)$ is RGB color.
 
 ### Algorithms
+
 1. **Kernel K-means**: Clustering in kernel space without explicit centroid computation
 2. **Normalized Cut**: Spectral clustering using normalized Laplacian $L_{sym} = D^{-1/2}LD^{-1/2}$
 3. **Ratio Cut**: Spectral clustering using unnormalized Laplacian $L = D - W$
 
 ### Initialization Methods
+
 - Random
 - K-means++
 - Random Partition
@@ -70,17 +75,20 @@ where $S(x)$ is pixel coordinate and $C(x)$ is RGB color.
 ## Usage
 
 ### Run Kernel K-means
+
 ```bash
 cd /path/to/project
 python kernel_kmeans.py
 ```
 
 ### Run Spectral Clustering
+
 ```bash
 python spectral_clustering.py
 ```
 
 ### Parameters
+
 Edit the parameters in the `__main__` section of each script:
 
 ```python
@@ -97,28 +105,32 @@ init_method = "kmeans++"  # Initialization method
 ## Results
 
 ### Kernel K-means
-| Image | k=2 | k=3 | k=4 |
-|-------|-----|-----|-----|
+
+| Image  | k=2                                                  | k=3                                                  | k=4                                                  |
+| ------ | ---------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------- |
 | image1 | ![](kernel_kmeans/png/image1_kmeans++_2clusters.png) | ![](kernel_kmeans/png/image1_kmeans++_3clusters.png) | ![](kernel_kmeans/png/image1_kmeans++_4clusters.png) |
 | image2 | ![](kernel_kmeans/png/image2_kmeans++_2clusters.png) | ![](kernel_kmeans/png/image2_kmeans++_3clusters.png) | ![](kernel_kmeans/png/image2_kmeans++_4clusters.png) |
 
 ### Spectral Clustering - Normalized Cut
-| Image | k=2 | k=3 | k=4 |
-|-------|-----|-----|-----|
+
+| Image  | k=2                                                                       | k=3                                                                       | k=4                                                                       |
+| ------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | image1 | ![](spectral_clustering/normalized_cut/png/image1_kmeans++_2clusters.png) | ![](spectral_clustering/normalized_cut/png/image1_kmeans++_3clusters.png) | ![](spectral_clustering/normalized_cut/png/image1_kmeans++_4clusters.png) |
 | image2 | ![](spectral_clustering/normalized_cut/png/image2_kmeans++_2clusters.png) | ![](spectral_clustering/normalized_cut/png/image2_kmeans++_3clusters.png) | ![](spectral_clustering/normalized_cut/png/image2_kmeans++_4clusters.png) |
 
 ### Spectral Clustering - Ratio Cut
-| Image | k=2 | k=3 | k=4 |
-|-------|-----|-----|-----|
+
+| Image  | k=2                                                                  | k=3                                                                  | k=4                                                                  |
+| ------ | -------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | image1 | ![](spectral_clustering/ratio_cut/png/image1_kmeans++_2clusters.png) | ![](spectral_clustering/ratio_cut/png/image1_kmeans++_3clusters.png) | ![](spectral_clustering/ratio_cut/png/image1_kmeans++_4clusters.png) |
 | image2 | ![](spectral_clustering/ratio_cut/png/image2_kmeans++_2clusters.png) | ![](spectral_clustering/ratio_cut/png/image2_kmeans++_3clusters.png) | ![](spectral_clustering/ratio_cut/png/image2_kmeans++_4clusters.png) |
 
 ### Eigenspace Visualization (k=2)
-| Method | image1 | image2 |
-|--------|--------|--------|
+
+| Method         | image1                                                                    | image2                                                                    |
+| -------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | Normalized Cut | ![](spectral_clustering/normalized_cut/eigenspace/image1_kmeans++_2D.png) | ![](spectral_clustering/normalized_cut/eigenspace/image2_kmeans++_2D.png) |
-| Ratio Cut | ![](spectral_clustering/ratio_cut/eigenspace/image1_kmeans++_2D.png) | ![](spectral_clustering/ratio_cut/eigenspace/image2_kmeans++_2D.png) |
+| Ratio Cut      | ![](spectral_clustering/ratio_cut/eigenspace/image1_kmeans++_2D.png)      | ![](spectral_clustering/ratio_cut/eigenspace/image2_kmeans++_2D.png)      |
 
 ## Key Findings
 
@@ -126,8 +138,3 @@ init_method = "kmeans++"  # Initialization method
 2. **Normalized cut** creates more balanced clusters than ratio cut
 3. **K-means++ initialization** provides more stable results but doesn't guarantee global optimum
 4. **Eigenspace visualization** confirms that data points within the same cluster have similar coordinates
-
-## References
-
-- [A Tutorial on Spectral Clustering](https://arxiv.org/abs/0711.0189) - von Luxburg
-- Course slides: Unsupervised Learning
