@@ -45,9 +45,7 @@ conda install numpy scipy opencv matplotlib imageio
 │       ├── gif/
 │       ├── png/
 │       └── eigenspace/
-└── report/                   # LaTeX report for Overleaf
-    ├── main.tex
-    └── figures/
+└── report.pdf                    # The final deliver file
 ```
 
 ## Methods
@@ -103,6 +101,12 @@ init_method = "kmeans++"  # Initialization method
 ```
 
 ## Results
+
+### Input Images
+
+| image1          | image2          |
+| --------------- | --------------- |
+| ![](image1.png) | ![](image2.png) |
 
 ### Kernel K-means
 
