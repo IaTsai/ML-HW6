@@ -1,0 +1,17 @@
+# GIF files (too large)
+**/*.gif
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# LaTeX report (upload to Overleaf separately)
+report/
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
