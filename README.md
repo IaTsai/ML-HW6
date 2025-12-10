@@ -45,7 +45,7 @@ conda install numpy scipy opencv matplotlib imageio
 │       ├── gif/
 │       ├── png/
 │       └── eigenspace/
-└── report.pdf                    # The final deliver file
+└── report.pdf                # The final deliver file
 ```
 
 ## Methods
